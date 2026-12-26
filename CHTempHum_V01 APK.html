@@ -1,0 +1,198 @@
+<!DOCTYPE html>                                                                                     <!-- Define o documento como HTML5 -->
+<html lang="pt-BR">                                                                                 <!-- Raiz do HTML em português do Brasil -->
+<head>                                                                                              <!-- Início do cabeçalho (metadados e estilos) -->
+  <meta charset="UTF-8" />                                                                          <!-- Codificação UTF-8 para suportar acentos e °C -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />                          <!-- Ajusta a escala para telas de celular e PC -->
+  <title>CHTempHum V01 — Monitor MQTT</title>                                                       <!-- Título exibido na aba do navegador -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>                                   <!-- Importa a biblioteca MQTT.js via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>                                     <!-- Importa a biblioteca Chart.js para gráficos -->
+  <style>                                                                                           <!-- Início das regras de estilo CSS -->
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }                /* Define box-sizing e fonte padrão global */
+    body { margin: 0; padding: 16px; background: #0f172a; color: #f1f5f9; }                         /* Fundo escuro e cor de texto clara no corpo */
+    .container { max-width: 760px; margin: 0 auto; }                                                /* Centraliza o conteúdo com largura máxima */
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; } /* Alinha título e status nas extremidades */
+    h1 { font-size: 1.3rem; margin: 0; color: #38bdf8; }                                            /* Estilo e cor azul do título principal */
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #334155; color: #cbd5e1; } /* Selo de status padrão */
+    .badge.ok { background: #14532d; color: #4ade80; }                                              /* Selo de status verde quando conectado */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; } /* Grade responsiva dos cards */
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; text-align: center; } /* Aparência base de cada card */
+    .card.alerta { border-color: #ef4444; background: #450a0a; }                                    /* Destaque vermelho quando fora da banda */
+    .label { font-size: 0.78rem; color: #94a3b8; margin-bottom: 6px; }                              /* Rótulo pequeno em cinza acima do valor */
+    .value { font-size: 1.8rem; font-weight: 700; }                                                 /* Fonte grande e em negrito para medições */
+    .temp { color: #fb923c; }                                                                       /* Cor laranja para o valor de temperatura */
+    .umid { color: #22d3ee; }                                                                       /* Cor ciano para o valor de umidade */
+    .min  { color: #4ade80; font-size: 1.3rem; }                                                    /* Cor verde e tamanho menor para banda mínima */
+    .max  { color: #f87171; font-size: 1.3rem; }                                                    /* Cor vermelha e tamanho menor para banda máxima */
+    .banda-ctrl { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }              /* Centraliza os botões - e + lado a lado */
+    .btn-banda { width: 38px; height: 32px; border: 1px solid #475569; border-radius: 6px; background: #0f172a; color: #f8fafc; font-size: 1.1rem; font-weight: 700; cursor: pointer; } /* Estilo dos botões de ajuste */
+    .btn-banda:active { background: #334155; }                                                      /* Efeito visual ao clicar em - ou + */
+    .chart-box { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; margin-bottom: 16px; } /* Caixa que envolve o gráfico */
+    .controls { display: flex; gap: 10px; }                                                         /* Organiza os botões de ação em linha */
+    button.acao { flex: 1; padding: 12px; border: none; border-radius: 10px; font-size: 0.95rem; font-weight: 700; cursor: pointer; color: #fff; } /* Estilo base dos botões */
+    .btn-iniciar { background: #16a34a; }                                                           /* Fundo verde para o botão INICIAR */
+    .btn-pausar  { background: #ca8a04; }                                                           /* Fundo amarelo escuro para o botão PAUSAR */
+    .btn-reset   { background: #dc2626; }                                                           /* Fundo vermelho para o botão RESET */
+    button.acao:active { transform: scale(0.98); }                                                  /* Efeito de clique encolhendo levemente */
+    footer { text-align: center; font-size: 0.75rem; color: #64748b; margin-top: 12px; }            /* Estilo do rodapé com última atualização */
+  </style>                                                                                          <!-- Fim das regras de estilo CSS -->
+</head>                                                                                             <!-- Fim do cabeçalho HTML -->
+<body>                                                                                              <!-- Início do corpo visível da página -->
+  <div class="container">                                                                           <!-- Contêiner principal centralizado -->
+    <header>                                                                                        <!-- Barra superior da interface -->
+      <h1>CHTempHum V01</h1>                                                                        <!-- Nome do projeto no canto esquerdo -->
+      <span id="status" class="badge">Conectando...</span>                                          <!-- Indicador de conexão MQTT à direita -->
+    </header>                                                                                       <!-- Fim da barra superior -->
+
+    <div class="cards">                                                                             <!-- Início da grade de 4 cards -->
+      <div id="cardTemp" class="card">                                                              <!-- Card da temperatura (recebe classe alerta) -->
+        <div class="label">TEMPERATURA</div>                                                        <!-- Título do card de temperatura -->
+        <div id="valTemp" class="value temp">--.- °C</div>                                          <!-- Valor dinâmico da temperatura atual -->
+      </div>                                                                                        <!-- Fim do card de temperatura -->
+      <div class="card">                                                                            <!-- Card da umidade -->
+        <div class="label">UMIDADE</div>                                                            <!-- Título do card de umidade -->
+        <div id="valUmid" class="value umid">--.- %</div>                                           <!-- Valor dinâmico da umidade atual -->
+      </div>                                                                                        <!-- Fim do card de umidade -->
+      <div class="card">                                                                            <!-- Card da banda mínima -->
+        <div class="label">BANDA MÍNIMA</div>                                                       <!-- Título do card de banda mínima -->
+        <div id="valMin" class="value min">--.- °C</div>                                            <!-- Valor dinâmico da banda mínima -->
+        <div class="banda-ctrl">                                                                    <!-- Agrupador dos botões - e + -->
+          <button class="btn-banda" onclick="ajustarBanda('MIN', -0.5)">-</button>                  <!-- Diminui banda mínima em 0.5 °C -->
+          <button class="btn-banda" onclick="ajustarBanda('MIN', 0.5)">+</button>                   <!-- Aumenta banda mínima em 0.5 °C -->
+        </div>                                                                                      <!-- Fim do agrupador -->
+      </div>                                                                                        <!-- Fim do card de banda mínima -->
+      <div class="card">                                                                            <!-- Card da banda máxima -->
+        <div class="label">BANDA MÁXIMA</div>                                                       <!-- Título do card de banda máxima -->
+        <div id="valMax" class="value max">--.- °C</div>                                            <!-- Valor dinâmico da banda máxima -->
+        <div class="banda-ctrl">                                                                    <!-- Agrupador dos botões - e + -->
+          <button class="btn-banda" onclick="ajustarBanda('MAX', -0.5)">-</button>                  <!-- Diminui banda máxima em 0.5 °C -->
+          <button class="btn-banda" onclick="ajustarBanda('MAX', 0.5)">+</button>                   <!-- Aumenta banda máxima em 0.5 °C -->
+        </div>                                                                                      <!-- Fim do agrupador -->
+      </div>                                                                                        <!-- Fim do card de banda máxima -->
+    </div>                                                                                          <!-- Fim da grade de cards -->
+
+    <div class="chart-box">                                                                         <!-- Contêiner visual do gráfico -->
+      <canvas id="grafico" height="120"></canvas>                                                   <!-- Elemento canvas onde o Chart.js desenha -->
+    </div>                                                                                          <!-- Fim do contêiner do gráfico -->
+
+    <div class="controls">                                                                          <!-- Contêiner dos botões de comando remoto -->
+      <button class="acao btn-iniciar" onclick="enviarCmd('INICIAR')">INICIAR</button>              <!-- Envia comando INICIAR ao ESP32-S3 -->
+      <button class="acao btn-pausar"  onclick="enviarCmd('PAUSAR')">PAUSAR</button>                <!-- Envia comando PAUSAR ao ESP32-S3 -->
+      <button class="acao btn-reset"   onclick="enviarCmd('RESET')">RESET</button>                  <!-- Envia comando RESET ao ESP32-S3 -->
+    </div>                                                                                          <!-- Fim dos botões de comando -->
+
+    <footer id="ultimaHora">Aguardando dados do ESP32-S3...</footer>                                <!-- Exibe o horário da última leitura -->
+  </div>                                                                                            <!-- Fim do contêiner principal -->
+
+  <script>                                                                                          // Início do código JavaScript
+    const BROKER_WS = "wss://broker.hivemq.com:8884/mqtt";                                          // Endereço WebSocket seguro do broker MQTT
+    const TOPIC_DADOS = "chtemphum/v01/dados";                                                      // Tópico onde o ESP32-S3 publica os dados
+    const TOPIC_CMD   = "chtemphum/v01/cmd";                                                        // Tópico onde o app publica comandos
+    const MAX_PONTOS  = 60;                                                                         // Limite de pontos exibidos no gráfico
+
+    let bandaMinAtual = 20.0;                                                                       // Guarda o valor atual da banda mínima
+    let bandaMaxAtual = 30.0;                                                                       // Guarda o valor atual da banda máxima
+    let bloqueioBandaAte = 0;                                                                       // Evita que JSON antigo sobrescreva clique recente
+
+    const ctx = document.getElementById("grafico").getContext("2d");                                // Obtém o contexto 2D do canvas
+    const chart = new Chart(ctx, {                                                                  // Cria a instância do gráfico Chart.js
+      type: "line",                                                                                 // Define o tipo do gráfico como linha
+      data: {                                                                                       // Início dos dados do gráfico
+        labels: [],                                                                                 // Eixo X (horários HH:MM:SS)
+        datasets: [                                                                                 // Séries de dados plotadas
+          { label: "Temp (°C)", borderColor: "#fb923c", backgroundColor: "transparent", data: [], tension: 0.25, yAxisID: "yT" }, // Curva de temperatura
+          { label: "Umidade (%)", borderColor: "#22d3ee", backgroundColor: "transparent", data: [], tension: 0.25, yAxisID: "yU" } // Curva de umidade
+        ]                                                                                           // Fim das séries de dados
+      },                                                                                            // Fim de data
+      options: {                                                                                    // Início das opções visuais do gráfico
+        responsive: true,                                                                           // Adapta o gráfico ao tamanho da tela
+        animation: false,                                                                           // Desliga animações para atualização instantânea
+        scales: {                                                                                   // Configuração dos eixos
+          x: { ticks: { color: "#94a3b8", maxTicksLimit: 6 } },                                     // Cor e limite de rótulos do eixo X
+          yT: { type: "linear", position: "left", min: 15, max: 45, ticks: { color: "#fb923c" } },  // Eixo Y esquerdo (Temperatura 15 a 45°C)
+          yU: { type: "linear", position: "right", min: 20, max: 100, grid: { drawOnChartArea: false }, ticks: { color: "#22d3ee" } } // Eixo Y direito (Umidade)
+        },                                                                                          // Fim dos eixos
+        plugins: { legend: { labels: { color: "#e2e8f0" } } }                                       // Cor clara para a legenda do gráfico
+      }                                                                                             // Fim das opções
+    });                                                                                             // Fim da criação do Chart.js
+
+    const client = mqtt.connect(BROKER_WS);                                                         // Conecta o navegador ao broker MQTT
+    const statusEl = document.getElementById("status");                                             // Referência ao selo de status no topo
+
+    client.on("connect", () => {                                                                    // Evento disparado ao conectar no broker
+      statusEl.textContent = "MQTT Conectado";                                                      // Atualiza texto do selo de status
+      statusEl.classList.add("ok");                                                                 // Aplica a cor verde ao selo
+      client.subscribe(TOPIC_DADOS);                                                                // Inscreve-se para receber os dados do ESP32
+    });                                                                                             // Fim do evento connect
+
+    client.on("close", () => {                                                                      // Evento disparado se a conexão cair
+      statusEl.textContent = "Desconectado";                                                        // Atualiza texto do selo para desconectado
+      statusEl.classList.remove("ok");                                                              // Remove a cor verde do selo
+    });                                                                                             // Fim do evento close
+
+    client.on("message", (topic, payload) => {                                                      // Evento disparado ao chegar uma mensagem
+      if (topic !== TOPIC_DADOS) return;                                                            // Ignora mensagens de outros tópicos
+      try {                                                                                         // Tenta interpretar o JSON com segurança
+        const d = JSON.parse(payload.toString());                                                   // Converte texto JSON em objeto JavaScript
+        if (Date.now() > bloqueioBandaAte) {                                                        // Só atualiza bandas se não houver ajuste recente
+          bandaMinAtual = d.min;                                                                    // Atualiza memória local da banda mínima
+          bandaMaxAtual = d.max;                                                                    // Atualiza memória local da banda máxima
+        }                                                                                           // Fim da proteção contra sobrescrita
+
+        document.getElementById("valTemp").textContent = d.temp.toFixed(1) + " °C";                 // Exibe temperatura com 1 casa decimal
+        document.getElementById("valUmid").textContent = d.umid.toFixed(1) + " %";                  // Exibe umidade com 1 casa decimal
+        document.getElementById("valMin").textContent  = bandaMinAtual.toFixed(1) + " °C";          // Exibe banda mínima atualizada
+        document.getElementById("valMax").textContent  = bandaMaxAtual.toFixed(1) + " °C";          // Exibe banda máxima atualizada
+        document.getElementById("ultimaHora").textContent = "Última atualização: " + d.hora;        // Atualiza horário no rodapé
+
+        const cardTemp = document.getElementById("cardTemp");                                       // Referência ao card de temperatura
+        cardTemp.classList.toggle("alerta", !!d.alerta);                                            // Liga/desliga destaque vermelho de alerta
+
+        chart.data.labels.push(d.hora);                                                             // Adiciona novo horário no eixo X
+        chart.data.datasets[0].data.push(d.temp);                                                   // Adiciona nova temperatura na curva laranja
+        chart.data.datasets[1].data.push(d.umid);                                                   // Adiciona nova umidade na curva ciano
+
+        if (chart.data.labels.length > MAX_PONTOS) {                                                // Se ultrapassar 60 pontos no gráfico
+          chart.data.labels.shift();                                                                // Remove o horário mais antigo
+          chart.data.datasets[0].data.shift();                                                      // Remove a temperatura mais antiga
+          chart.data.datasets[1].data.shift();                                                      // Remove a umidade mais antiga
+        }                                                                                           // Fim da limpeza de pontos antigos
+        chart.update();                                                                             // Redesenha o gráfico na tela
+      } catch (e) {                                                                                 // Caso chegue um JSON malformado
+        console.error("JSON inválido:", e);                                                         // Registra o erro no console do navegador
+      }                                                                                             // Fim do try/catch
+    });                                                                                             // Fim do evento message
+
+    function ajustarBanda(tipo, delta) {                                                            // Envia ajuste de banda (+0.5 ou -0.5)
+      if (!client.connected) return;                                                                // Não faz nada se estiver desconectado
+      bloqueioBandaAte = Date.now() + 3000;                                                         // Protege o valor ajustado por 3 segundos
+      if (tipo === "MIN") {                                                                         // Se o usuário clicou na Banda Mínima
+        const novo = +(bandaMinAtual + delta).toFixed(1);                                           // Calcula novo valor arredondado
+        if (novo >= 15.0 && novo < bandaMaxAtual) {                                                 // Valida limite (15°C <= MIN < MAX)
+          bandaMinAtual = novo;                                                                     // Atualiza variável local
+          document.getElementById("valMin").textContent = bandaMinAtual.toFixed(1) + " °C";         // Atualiza texto na tela imediatamente
+          client.publish(TOPIC_CMD, "SET_MIN:" + bandaMinAtual.toFixed(1));                         // Publica comando SET_MIN ao ESP32-S3
+        }                                                                                           // Fim da validação MIN
+      } else {                                                                                      // Se o usuário clicou na Banda Máxima
+        const novo = +(bandaMaxAtual + delta).toFixed(1);                                           // Calcula novo valor arredondado
+        if (novo <= 45.0 && novo > bandaMinAtual) {                                                 // Valida limite (MIN < MAX <= 45°C)
+          bandaMaxAtual = novo;                                                                     // Atualiza variável local
+          document.getElementById("valMax").textContent = bandaMaxAtual.toFixed(1) + " °C";         // Atualiza texto na tela imediatamente
+          client.publish(TOPIC_CMD, "SET_MAX:" + bandaMaxAtual.toFixed(1));                         // Publica comando SET_MAX ao ESP32-S3
+        }                                                                                           // Fim da validação MAX
+      }                                                                                             // Fim do if/else tipo
+    }                                                                                               // Fim da função ajustarBanda
+
+    function enviarCmd(cmd) {                                                                       // Envia comandos INICIAR, PAUSAR ou RESET
+      if (client.connected) {                                                                       // Garante que o MQTT está conectado
+        client.publish(TOPIC_CMD, cmd);                                                             // Publica o comando no tópico MQTT
+        if (cmd === "RESET") {                                                                      // Se o comando for RESET
+          chart.data.labels = [];                                                                   // Limpa os horários do gráfico
+          chart.data.datasets[0].data = [];                                                         // Limpa a curva de temperatura
+          chart.data.datasets[1].data = [];                                                         // Limpa a curva de umidade
+          chart.update();                                                                           // Redesenha o gráfico vazio
+        }                                                                                           // Fim da limpeza local do gráfico
+      }                                                                                             // Fim da verificação client.connected
+    }                                                                                               // Fim da função enviarCmd
+  </script>                                                                                         <!-- Fim do código JavaScript -->
+</body>                                                                                             <!-- Fim do corpo visível da página -->
+</html>                                                                                             <!-- Fim do documento HTML -->
